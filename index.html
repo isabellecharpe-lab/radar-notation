@@ -97,7 +97,7 @@ function parseWorkbook(wb) {
   var fs = findSheet(wb, function (n) { return /famil|categ/.test(n); });
   var ss = findSheet(wb, function (n) { return /sous|sub/.test(n); });
   var cs = findSheet(wb, function (n) { return /crit/.test(n) && !/sous|sub/.test(n); });
-  var cats = [], catMap = {}, crits = [], critMap = {}, product = '', fileNote = null;
+  var cats = [], catMap = {}, crits = [], critMap = {}, product = '', fileNote = null, critAvgAll = {};
   function addCat(key, label) { if (!catMap[key]) { catMap[key] = { key: key, label: label || key }; cats.push(catMap[key]); } return catMap[key]; }
 
   if (fs && cs && ss) {
@@ -126,7 +126,17 @@ function parseWorkbook(wb) {
     });
   } else {
     var rows = rowsOf(wb, wb.SheetNames[0]);
-    for (var q2 = 0; q2 < Math.min(8, rows.length); q2++) {
+    var ws0 = wb.Sheets[wb.SheetNames[0]] || {};
+    var c2 = ws0['C2'] ? num(ws0['C2'].v) : null;
+    if (c2 !== null) fileNote = c2;
+    for (var rj = 2; rj <= 80; rj++) {
+      var cj = ws0['J' + rj], kj = ws0['K' + rj];
+      if (!cj || !kj) continue;
+      var vj = num(kj.v); if (vj === null) continue;
+      var sj = splitCode(txt(cj.v)); if (!sj.label) continue;
+      critAvgAll[(sj.code || sj.label).toLowerCase()] = vj;
+    }
+    for (var q2 = 0; q2 < Math.min(8, rows.length) && fileNote === null; q2++) {
       var r2 = rows[q2];
       for (var z2 = 0; z2 < r2.length; z2++) {
         var lab = plain(r2[z2]);
@@ -168,6 +178,7 @@ function parseWorkbook(wb) {
       critMap[ck].subs.push({ key: (sp.code || sp.label).toLowerCase(), code: sp.code, label: sp.label, score: s });
     });
   }
+  crits.forEach(function (k) { if (critAvgAll[k.key] != null) k.fileAvg = critAvgAll[k.key]; });
   if (!crits.length) throw new Error('Aucune note exploitable trouvée. Vérifiez que le fichier contient une colonne de notes de 1 à 10.');
   var usedCats = cats.filter(function (c) { return crits.some(function (k) { return k.cat === c.key; }); });
   var nsub = crits.reduce(function (n, c) { return n + c.subs.length; }, 0);
@@ -207,7 +218,7 @@ function wrap(s, max, maxLines) {
 }
 function pt(r, a) { return [CX + r * Math.cos(a), CY + r * Math.sin(a)]; }
 function f1(n) { return Math.round(n * 10) / 10; }
-function fmt(n) { return n == null ? 'n/a' : (Math.round(n * 10) / 10).toFixed(1).replace('.', ','); }
+function fmt(n) { return n == null ? 'n/a' : String(Math.round(n * 100) / 100).replace('.', ','); }
 function tref(t) { return function (el) { if (el && el.textContent !== String(t)) el.textContent = String(t); }; }
 function addRef(list, key, rk) { (list || []).forEach(function (o) { o[rk || 'r'] = tref(o[key]); }); }
 function P(r, a) { var p = pt(r, a); return f1(p[0]) + ' ' + f1(p[1]); }
@@ -290,7 +301,7 @@ class Component extends DCLogic {
       o.s.data.crits.forEach(function (k) {
         var sm = {}; var sum = 0;
         k.subs.forEach(function (s) { sm[s.key] = s.score; sum += s.score; });
-        m[k.key] = { subs: sm, avg: k.subs.length ? sum / k.subs.length : null };
+        m[k.key] = { subs: sm, avg: k.fileAvg != null ? k.fileAvg : (k.subs.length ? sum / k.subs.length : null) };
       });
       scores[o.i] = m;
     });
@@ -335,11 +346,11 @@ class Component extends DCLogic {
     base.detailedPressed = detailed ? 'true' : 'false';
     base.simpleBg = detailed ? '#ffffff' : '#000000'; base.simpleFg = detailed ? '#000000' : '#ffffff';
     base.detailedBg = detailed ? '#000000' : '#ffffff'; base.detailedFg = detailed ? '#ffffff' : '#000000';
-    base.modeHelp = detailed ? 'Chaque critère est découpé en sous-critères : toutes les notes sont tracées, sans moyenne.' : 'Un point par critère : la moyenne de ses sous-critères.';
+    base.modeHelp = detailed ? 'Chaque critère est découpé en sous-critères : toutes les notes sont tracées, sans moyenne.' : 'Un point par critère : sa note moyenne, lue dans le fichier (colonnes J et K).';
     base.svgTitle = detailed ? 'Mode détaillé · notes des sous-critères' : 'Mode simple · moyenne par critère';
 
     var nFile = ready.filter(function (o) { return o.s.data.fileNote != null; }).length;
-    base.scoreNote = nFile === ready.length ? 'Note finale : valeur « Note globale » lue dans chaque fichier Excel.' : (nFile === 0 ? 'Note finale calculée : moyenne des familles, chaque famille étant la moyenne de ses critères.' : 'Note finale : lue dans le fichier Excel quand elle y figure, sinon calculée (moyenne des familles).');
+    base.scoreNote = nFile === ready.length ? 'Note finale : cellule C2 de chaque fichier Excel.' : (nFile === 0 ? 'Note finale calculée : moyenne des familles, chaque famille étant la moyenne de ses critères.' : 'Note finale : lue dans le fichier Excel quand elle y figure, sinon calculée (moyenne des familles).');
     var model = this.buildModel(ready);
     var vis = ready.filter(function (o) { return st.visible[o.i]; });
     base.products = ready.map(function (o) {
@@ -545,8 +556,7 @@ class Component extends DCLogic {
       }) + '</div>' +
       '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px"><button type="button" class="primary" style="background:' + v.goBg + '"' + (v.cannotGo ? ' disabled' : '') + ' data-click="' + on(v.goRadar) + '">Afficher le radar</button><span style="font-size:15px">' + esc(v.goHint) + '</span></div>' +
       '<details><summary>Format attendu du fichier</summary><div style="display:flex;flex-direction:column;gap:10px;padding-top:14px;font-size:15px;line-height:1.55">' +
-      '<p style="margin:0">Le format « NOTE_FINALE » est reconnu directement : une ligne d’en-tête Famille, Critère, Sous-critère, Coefficient, Note /10, puis une ligne par sous-critère. Le nom indiqué en face de « Produit » pré-remplit le nom du produit.</p>' +
-      '<p style="margin:0">Un classeur à trois feuilles (Famille, Critères, Sous-Critère, avec une colonne Note) fonctionne aussi.</p></div></details>' +
+      '<p style="margin:0">Grille de notation officielle, première feuille : nom du produit en C1, note finale en C2, notes moyennes des critères en colonnes J (critère) et K (moyenne /10), notes des sous-critères dans le tableau Famille, Critère, Sous-critère, Coefficient, Note /10 (lignes 8 à 30).</p></div></details>' +
       '</main>';
   }
 
@@ -602,7 +612,7 @@ class Component extends DCLogic {
         '<span style="font-weight:' + (crit ? 400 : 300) + ';font-size:' + (crit ? 15 : 14) + 'px;padding-left:' + (crit ? 24 : 48) + 'px;line-height:1.4">' + esc(r.label) + '</span>' +
         each(r.cells, function (c) { return '<span class="num" style="font-weight:' + (crit ? 400 : 300) + ';font-size:' + (crit ? 15 : 14) + 'px">' + esc(c.v) + '</span>'; }) + '</div>';
     });
-    o += '</div></div><p style="margin:0;font-size:13px;color:#55595b">Note d’un critère = moyenne simple de ses sous-critères. « n/a » : sous-critère absent du fichier de ce produit.</p></div></main></div>';
+    o += '</div></div><p style="margin:0;font-size:13px;color:#55595b">Note d’un critère = valeur « Synthèse par critère » du fichier (colonnes J et K), à défaut moyenne de ses sous-critères. « n/a » : sous-critère non noté dans le fichier de ce produit.</p></div></main></div>';
     return o;
   }
 
