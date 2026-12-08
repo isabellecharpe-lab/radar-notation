@@ -64,6 +64,18 @@ class DCLogic {
 
 var PCOL = ['#80b0ce', '#ff9a76', '#55595b'];
 var PFILL = ['rgba(128,176,206,0.32)', 'rgba(255,154,118,0.32)', 'rgba(85,89,91,0.28)'];
+var FAMC = {
+  fiab: { fill: '#679b9b', wedge: 'rgba(103,155,155,0.14)', fg: '#000000' },
+  repar: { fill: '#cee397', wedge: 'rgba(206,227,151,0.28)', fg: '#000000' },
+  prix: { fill: '#ffe87b', wedge: 'rgba(255,232,123,0.28)', fg: '#000000' }
+};
+function catCol(c, ci) {
+  var p = plain(c && c.label);
+  if (/fiabilit/.test(p)) return FAMC.fiab;
+  if (/reparab/.test(p)) return FAMC.repar;
+  if (/prix/.test(p)) return FAMC.prix;
+  return CATC[ci % CATC.length];
+}
 var CATC = [
   { fill: '#cee397', wedge: 'rgba(206,227,151,0.28)', fg: '#000000' },
   { fill: '#ffe87b', wedge: 'rgba(255,232,123,0.28)', fg: '#000000' },
@@ -372,7 +384,7 @@ class Component extends DCLogic {
     var wedges = [], bands = [], legendCats = [];
     model.cats.forEach(function (c, ci) {
       if (!c.crits.length) return;
-      var col = CATC[ci % CATC.length];
+      var col = catCol(c, ci);
       var lo = c.crits[0].lo, hi = c.crits[c.crits.length - 1].hi;
       if (hi - lo > 2 * Math.PI - 0.02) hi = lo + 2 * Math.PI - 0.02;
       var large = hi - lo > Math.PI ? 1 : 0;
@@ -472,7 +484,7 @@ class Component extends DCLogic {
     for (var g0 = 0; g0 < catsU.length; g0 += ncol) {
       var bottom = ly;
       catsU.slice(g0, g0 + ncol).forEach(function (c, cI) {
-        var ci = model.cats.indexOf(c), col = CATC[ci % CATC.length];
+        var ci = model.cats.indexOf(c), col = catCol(c, ci);
         var x0 = 32 + cI * (colW + gap), yy = ly;
         lr.push({ x: x0, y: yy - 13, rx: 3, fill: col.fill, stroke: col.fill });
         wrap(c.label, maxCh - 2, 2).forEach(function (t) { lt.push({ x: x0 + 24, y: yy, t: t, size: 15, weight: 700, fill: '#000000' }); yy += 19; });
@@ -509,7 +521,7 @@ class Component extends DCLogic {
     base.headCells = vis.length ? vis.map(function (o) { return { name: txt(o.s.name), color: PCOL[o.i] }; }) : [{ name: 'Aucun produit affiché', color: '#ffffff' }];
     var rows = [];
     model.cats.forEach(function (c, ci) {
-      rows.push({ isCat: true, isCrit: false, isSub: false, label: c.label, swatch: CATC[ci % CATC.length].fill, cells: [] });
+      rows.push({ isCat: true, isCrit: false, isSub: false, label: c.label, swatch: catCol(c, ci).fill, cells: [] });
       c.crits.forEach(function (k) {
         var idx = model.crits.indexOf(k) + 1;
         rows.push({ isCat: false, isCrit: true, isSub: false, label: idx + '. ' + k.label, cells: vis.map(function (o) { var ks = model.scores[o.i][k.key]; return { v: fmt(ks ? ks.avg : null) }; }) });
